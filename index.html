@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>情報Ⅰ 授業用Webアプリ集｜長崎県 情報部会</title>
+<meta name="description" content="長崎県の情報部会の先生方が各校の情報Ⅰの授業で利用できるWebアプリのリンク集です。">
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --ink:#1f2a3d; --muted:#64748b; --line:#dbe3ee;
+    --c1:#2563eb; --c2:#0d9488; --c3:#7c3aed; --c4:#ea580c;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+    line-height:1.6;
+  }
+  header{
+    background:linear-gradient(135deg,#1e3a8a,#0f766e); color:#fff;
+    padding:36px 20px 30px; text-align:center;
+  }
+  header .org{ margin:0; font-size:14px; letter-spacing:.15em; opacity:.85; }
+  header h1{ margin:6px 0 8px; font-size:clamp(22px,4.5vw,32px); }
+  header p.lead{ margin:0 auto; max-width:720px; font-size:14.5px; opacity:.92; }
+  main{ max-width:1080px; margin:0 auto; padding:24px 16px 40px; }
+  nav.toc{ display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:0 0 24px; }
+  nav.toc a{
+    text-decoration:none; font-size:14px; font-weight:700; padding:7px 14px; border-radius:999px;
+    background:#fff; border:1.5px solid var(--line); color:var(--ink);
+  }
+  nav.toc a:hover{ border-color:currentColor; }
+  section.chapter{
+    background:var(--card); border:1px solid var(--line); border-radius:16px;
+    margin:0 0 22px; overflow:hidden; box-shadow:0 2px 8px rgba(30,50,90,.05);
+  }
+  .chapter-head{ display:flex; align-items:center; gap:12px; padding:14px 20px; color:#fff; }
+  .chapter-head .no{ font-size:13px; font-weight:700; background:rgba(255,255,255,.22); padding:3px 10px; border-radius:999px; white-space:nowrap; }
+  .chapter-head h2{ margin:0; font-size:20px; }
+  .chapter-head .count{ margin-left:auto; font-size:12.5px; opacity:.9; white-space:nowrap; }
+  ul.units{ list-style:none; margin:0; padding:8px 12px 14px; }
+  ul.units li{
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+    padding:11px 8px; border-bottom:1px dashed var(--line);
+  }
+  ul.units li:last-child{ border-bottom:none; }
+  .unit-name{ font-weight:700; flex:1 1 260px; }
+  .unit-name small{ display:block; font-weight:400; color:var(--muted); font-size:12.5px; }
+  .links{ display:flex; flex-wrap:wrap; gap:8px; }
+  a.app{
+    display:inline-flex; align-items:center; gap:6px; text-decoration:none;
+    font-size:14px; font-weight:700; padding:7px 14px; border-radius:10px;
+    color:#fff; background:var(--accent); transition:transform .1s, box-shadow .1s;
+  }
+  a.app:hover{ transform:translateY(-1px); box-shadow:0 4px 10px rgba(0,0,0,.15); }
+  a.app::after{ content:"↗"; font-size:12px; opacity:.85; }
+  a.dl{
+    display:inline-flex; align-items:center; gap:4px; text-decoration:none; font-size:13px; font-weight:700;
+    padding:6px 11px; border-radius:10px; color:var(--accent); background:#fff; border:1.5px solid var(--accent);
+  }
+  a.dl::before{ content:"⬇"; font-size:11px; }
+  a.dl:hover{ background:#f8fafc; }
+  .noapp{ font-size:12.5px; color:var(--muted); background:#f1f5f9; padding:5px 10px; border-radius:8px; }
+  li.no-link .unit-name{ color:#475569; font-weight:600; }
+  .placeholder{ padding:26px 20px; text-align:center; color:var(--muted); }
+  .placeholder strong{ display:inline-block; margin-bottom:4px; color:var(--ink); }
+  .notes{
+    background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 20px; font-size:13.5px; color:#334155;
+  }
+  .notes h3{ margin:0 0 6px; font-size:15px; }
+  .notes ul{ margin:0; padding-left:1.3em; }
+  footer{ text-align:center; color:var(--muted); font-size:12.5px; padding:0 16px 30px; }
+</style>
+</head>
+<body>
+
+<header>
+  <p class="org">長崎県 高等学校 情報部会</p>
+  <h1>情報Ⅰ 授業用Webアプリ集</h1>
+  <p class="lead">情報部会の先生方が各校の授業で自由にお使いいただけるWebアプリのリンク集です。ブラウザだけで動作し、インストールやログインは不要です。</p>
+</header>
+
+<main>
+  <nav class="toc" id="toc"></nav>
+  <div id="chapters"></div>
+
+  <div class="notes">
+    <h3>ご利用にあたって</h3>
+    <ul>
+      <li>リンクを生徒に配布する場合は、各アプリのURL（ボタンのリンク先）をそのままお使いください。</li>
+      <li>「使い方（Word）」はアプリの操作説明と授業での活用例、「授業スライド（PPT）」は単元の説明用スライドです。スライドは各校で自由に編集してお使いください（確認問題の答えはノートにも記載しています）。</li>
+      <li>「アプリなし」と表示されている単元は、現在アプリを準備していない単元です。今後追加する場合があります。</li>
+      <li>学校のネットワーク環境によっては、一部のアプリ（外部ライブラリを読み込むもの）が動作しないことがあります。</li>
+      <li>不具合や改善のご要望は、作成者までお知らせください。</li>
+    </ul>
+  </div>
+</main>
+
+<footer>
+  作成：長崎県立長崎東高等学校 情報科 ／ 長崎県 高等学校 情報部会
+</footer>
+
+<script>
+/* ============================================================
+   単元・アプリの一覧データ
+   ・apps が空の単元は「アプリなし」と表示されます（リンクなし）
+   ・アプリを追加するときは apps に { label:"ボタン名", url:"URL" } を足してください
+   ・章の units を空にすると「準備中」の枠が表示されます
+   ・doc: "名前" を付けると manuals/名前.docx（使い方）と slides/名前.pptx（授業スライド）の
+     ダウンロードボタンが表示されます
+   ============================================================ */
+const BASE = "https://shimoda2699.github.io/";   // 元の公開場所（部会向けに改変した3本はこのリポジトリ内）
+
+const CHAPTERS = [
+  {
+    no: "第1章", title: "情報社会", color: "var(--c1)",
+    units: [
+      { name: "情報とメディアの特性", apps: [] },
+      { name: "問題解決の考え方", apps: [] },
+      { name: "個人情報とその保護", apps: [] },
+      { name: "知的財産権（著作権）", apps: [] },
+      { name: "産業財産権", doc: "01_sangyo-zaisan", apps: [
+        { label: "産業財産権クイズ", url: BASE + "zaisan-quiz/sangyo_zaisan_quiz.html" } ] },
+      { name: "情報セキュリティ", apps: [] },
+      { name: "情報技術の発展と社会の変化", apps: [] }
+    ]
+  },
+  {
+    no: "第2章", title: "情報デザイン", color: "var(--c2)",
+    units: [
+      { name: "コミュニケーションとメディア", apps: [] },
+      { name: "情報リテラシー", doc: "05_netcomrpg", apps: [
+        { label: "情報リテラシークエスト", url: BASE + "netcomrpg/" } ] },
+      { name: "デジタルとアナログ／数値の表現（2進数・16進数）", apps: [] },
+      { name: "文字のデジタル表現", doc: "02_mojikodo", apps: [
+        { label: "文字のコードブック", url: BASE + "mojikodo/mojikodo.html" } ] },
+      { name: "音のデジタル表現", doc: "03_sound", apps: [
+        { label: "音のデジタル化", url: BASE + "sound/" } ] },
+      { name: "画像のデジタル表現／動画のデジタル表現／データの圧縮／デジタルデータの特徴", doc: "04_gazo", apps: [
+        { label: "画像・動画・圧縮", url: "gazo/" } ] },
+      { name: "情報デザインの3要素", sub: "抽象化・可視化・構造化", doc: "06_infodesign", apps: [
+        { label: "情報デザイン", url: BASE + "infodesign/" } ] }
+    ]
+  },
+  {
+    no: "第3章", title: "プログラミング", color: "var(--c3)",
+    units: [
+      { name: "ハードウェア／ソフトウェア／処理の仕組み", doc: "07_computer", apps: [
+        { label: "コンピュータのしくみ", url: BASE + "computer/" } ] },
+      { name: "論理回路", doc: "08_logic", apps: [
+        { label: "論理回路ラボ", url: BASE + "logic-lab/logic-lab.html" },
+        { label: "階段スイッチ（4路）", url: BASE + "logic-lab/stairwell-4way.html" } ] },
+      { name: "アルゴリズム", doc: "09_algorithm", apps: [
+        { label: "アルゴリズム", url: BASE + "algorithm/" } ] },
+      { name: "プログラミングの基礎・応用", doc: "10_programming", apps: [
+        { label: "Python IDE（Pyodide）", url: "programming/pyodide_ide.html" } ] },
+      { name: "リボ払いシミュレータ（確定モデル）", doc: "11_revo", apps: [
+        { label: "リボ払いシミュレータ", url: "revo-simulator/" } ] },
+      { name: "モデル化とシミュレーション", doc: "12_simulation", apps: [
+        { label: "モデル化とシミュレーション", url: BASE + "simulation/" } ] }
+    ]
+  },
+  {
+    no: "第4章", title: "ネットワークの活用", color: "var(--c4)",
+    units: []   // 準備中（単元・アプリが決まったらここに追加）
+  }
+];
+
+/* ---------- 描画 ---------- */
+const toc = document.getElementById("toc");
+const wrap = document.getElementById("chapters");
+
+CHAPTERS.forEach((ch, i) => {
+  const id = "ch" + (i + 1);
+  const t = document.createElement("a");
+  t.href = "#" + id; t.textContent = ch.no + " " + ch.title; t.style.color = ch.color;
+  toc.appendChild(t);
+
+  const sec = document.createElement("section");
+  sec.className = "chapter"; sec.id = id;
+  sec.style.setProperty("--accent", ch.color);
+
+  const appCount = ch.units.reduce((n, u) => n + u.apps.length, 0);
+  const head = document.createElement("div");
+  head.className = "chapter-head"; head.style.background = ch.color;
+  head.innerHTML = `<span class="no">${ch.no}</span><h2>${ch.title}</h2>` +
+    `<span class="count">${ch.units.length ? "アプリ " + appCount + " 本" : "準備中"}</span>`;
+  sec.appendChild(head);
+
+  if (!ch.units.length) {
+    const p = document.createElement("div");
+    p.className = "placeholder";
+    p.innerHTML = "<strong>準備中</strong><br>この章の単元・アプリは今後追加予定です。";
+    sec.appendChild(p);
+  } else {
+    const ul = document.createElement("ul"); ul.className = "units";
+    ch.units.forEach(u => {
+      const li = document.createElement("li");
+      if (!u.apps.length) li.className = "no-link";
+      const name = document.createElement("div");
+      name.className = "unit-name"; name.textContent = u.name;
+      if (u.sub) { const s = document.createElement("small"); s.textContent = u.sub; name.appendChild(s); }
+      li.appendChild(name);
+      const links = document.createElement("div"); links.className = "links";
+      if (u.apps.length) {
+        u.apps.forEach(a => {
+          const el = document.createElement("a");
+          el.className = "app"; el.href = a.url; el.target = "_blank"; el.rel = "noopener";
+          el.textContent = a.label;
+          links.appendChild(el);
+        });
+      } else {
+        const s = document.createElement("span"); s.className = "noapp"; s.textContent = "アプリなし";
+        links.appendChild(s);
+      }
+      if (u.doc) {
+        const d = document.createElement("a");
+        d.className = "dl"; d.href = "manuals/" + u.doc + ".docx"; d.download = ""; d.textContent = "使い方（Word）";
+        links.appendChild(d);
+        const sl = document.createElement("a");
+        sl.className = "dl"; sl.href = "slides/" + u.doc + ".pptx"; sl.download = ""; sl.textContent = "授業スライド（PPT）";
+        links.appendChild(sl);
+      }
+      li.appendChild(links);
+      ul.appendChild(li);
+    });
+    sec.appendChild(ul);
+  }
+  wrap.appendChild(sec);
+});
+</script>
+</body>
+</html>

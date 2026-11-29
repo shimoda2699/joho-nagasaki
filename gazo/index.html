@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>ドット絵→動画（32色・5bit／静止画モード・動画モード／圧縮を体験）</title>
+<style>
+  :root{
+    /* 16×16版の見た目サイズを基準に“全体サイズは固定” */
+    --board-w: 640px;   /* 40px × 16 */
+    --board-h: 560px;   /* 35px × 16 */
+    /* 現在の分割数（16 or 32）に応じてセル寸法を自動算出 */
+    --grid-n: 32;
+    --cell-w: calc(var(--board-w) / var(--grid-n));
+    --cell-h: calc(var(--board-h) / var(--grid-n));
+
+    --swatch: 40px;
+    --sel-ring: 3px;
+    --grid-b: 1px;
+
+    /* サムネ1ピクセルの大きさ（自動調整用の基準値） */
+    --thumb-px-16: 5px;
+    --thumb-px-32: 3px;
+  }
+  *{ box-sizing: border-box; }
+  body{ font-family: system-ui, sans-serif; line-height:1.5; margin:16px; }
+  h2{ margin:0 0 8px; }
+  h3{ margin:0 0 8px; font-size:15px; }
+  .row{ display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+
+  /* ===== 全体レイアウト：左＝パレット／右＝キャンバス＋各種パネル ===== */
+  .app{ display:flex; gap:24px; align-items:flex-start; }
+  .left-col{
+    flex: 0 0 220px; width:220px;
+    display:flex; flex-direction:column; gap:10px;
+    position: sticky; top: 12px;
+  }
+  .right-col{ flex: 1 1 auto; min-width: 660px; }
+
+  /* パレット 4×8 */
+  #palette{
+    display:grid; grid-template-columns:repeat(4,var(--swatch));
+    gap:7px; user-select:none;
+  }
+  .swatch{
+    width:var(--swatch); height:var(--swatch);
+    border-radius:8px; border:1px solid #888; box-sizing:border-box;
+    cursor:pointer; position:relative;
+  }
+  .swatch[data-selected="true"]{ outline:var(--sel-ring) solid #333; outline-offset:2px; }
+  .swatch .idx{
+    position:absolute; right:3px; bottom:1px; font-size:11px; color:#000;
+    text-shadow:0 0 2px #fff; mix-blend-mode:difference;
+  }
+
+  /* 盤面＋背景プレビュー */
+  .board-wrap{ position:relative; display:inline-block; width:var(--board-w); height:var(--board-h); }
+  #previewCanvas{
+    position:absolute; left:0; top:0; width:100%; height:100%;
+    opacity: 0.45; pointer-events:none; z-index:0;
+  }
+  #board{
+    border-collapse: collapse;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px #000;
+    position: relative;
+    z-index: 1;
+    user-select: none;       /* ドラッグ中の選択抑止 */
+    -webkit-user-drag: none;
+    touch-action: none;      /* タッチスクロール抑止（ペイント優先） */
+    cursor: crosshair;
+  }
+  #board td{
+    width: var(--cell-w);
+    height: var(--cell-h);
+    border: var(--grid-b) solid #000;
+    position: relative;
+    padding: 0;
+  }
+  .piece{
+    position:absolute; inset:2px; border-radius:2px;
+    pointer-events: none; /* セルへのイベントを遮らない */
+  }
+
+  /* 結果テーブル（符号化/量子化表示） */
+  #resultTable{ border-collapse:collapse; margin-top:10px; max-width:100%; overflow:auto; }
+  #resultTable td{
+    border:1px solid #999; padding:2px 6px; text-align:center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size:12px;
+  }
+
+  /* ボタン群 */
+  .bar{ display:flex; gap:8px; align-items:center; padding:8px 10px; border-radius:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .bar.red{  background:#ffe5e5; border:1px solid #ffb3b3; }
+  .bar.blue{ background:#e5f0ff; border:1px solid #b3d1ff; }
+  .bar.gray{ background:#efefef; border:1px solid #d0d0d0; }
+  .bar.purple{ background:#f0e5ff; border:1px solid #cdb3ff; }
+  .bar.green{ background:#e6f7ea; border:1px solid #a9e0b8; }
+  .bar button, .btn-like{ border:none; padding:8px 14px; border-radius:8px; font-size:13px; cursor:pointer; }
+  .bar.red  button{ background:#ff6b6b; color:#fff; }
+  .bar.blue button{ background:#5a8cff; color:#fff; }
+  .bar.gray button{ background:#666; color:#fff; }
+  .bar.purple button{ background:#8a4fff; color:#fff; }
+  .bar.green button{ background:#2fa360; color:#fff; }
+  .bar button:hover{ filter:brightness(.95); }
+
+  .clear{
+    padding:9px 14px; font-size:13px; cursor:pointer;
+    border-radius:10px; border:none; background:#444; color:#fff; width:100%;
+  }
+  .clear:hover{ filter:brightness(1.05); }
+  .legend{ font-size:12px; opacity:.85; }
+  .tip{ font-size:12px; opacity:.85; }
+  input[type="file"]{ display:none; }
+  .btn-like{ border:1px solid #888; background:#fff; display:inline-block; }
+
+  /* 名前入力バー */
+  .namebar{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    padding:8px 12px; margin-bottom:10px; border-radius:10px;
+    background:#fff8e1; border:1px solid #ffd54f;
+  }
+  .namebar label{ font-size:13px; font-weight:bold; white-space:nowrap; }
+  .namebar input{
+    padding:6px 10px; font-size:14px; border:1px solid #c9a300; border-radius:6px;
+    min-width:220px;
+  }
+  .namebar.empty input{ border-color:#ff6b6b; background:#fff5f5; }
+  .namebar .tip{ flex-basis:100%; }
+
+  /* 画像取り込み（折りたたみ） */
+  details.imgbox{ margin-top:6px; border:1px dashed #aaa; border-radius:10px; background:#fafafa; padding:8px 10px; }
+  details.imgbox summary{ cursor:pointer; font-size:13px; font-weight:bold; }
+  .imgbar{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  .imgbar select, .imgbar input[type="range"]{ accent-color:#666; }
+
+  /* ===== タブ切替（静止画 / 動画） ===== */
+  .tabs{ display:flex; gap:6px; margin-top:16px; }
+  .tabBtn{
+    padding:10px 20px; border:2px solid #bbb; border-bottom:none;
+    border-radius:10px 10px 0 0; background:#eee; cursor:pointer;
+    font-size:14px; font-weight:bold; color:#666;
+  }
+  .tabBtn[aria-selected="true"].tab-static{ background:#fff0f0; border-color:#ff6b6b; color:#c0392b; }
+  .tabBtn[aria-selected="true"].tab-video{ background:#f4f0ff; border-color:#8a4fff; color:#5b2bb0; }
+  .tabBtn[aria-selected="true"].tab-process{ background:#e6f7ea; border-color:#2fa360; color:#1f6b40; }
+  .panel-box{ border:2px solid #bbb; border-radius:0 10px 10px 10px; padding:14px; margin-top:-2px; }
+  .panel-box.static{ border-color:#ff6b6b; background:#fffafa; }
+  .panel-box.video{ border-color:#8a4fff; background:#faf8ff; }
+  .panel-box.process{ border-color:#2fa360; background:#f7fdf9; }
+  .panel-box[hidden]{ display:none; }
+
+  /* ===== デジタルデータの加工タブ ===== */
+  .procGrid{ display:flex; gap:20px; flex-wrap:wrap; margin-top:10px; }
+  .procSlot{ flex:1 1 260px; min-width:220px; }
+  .procSlot h4{ margin:0 0 6px; font-size:13px; }
+  .procPreview{ display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap; margin-top:8px; }
+  .procCanvas{
+    width:150px; height:150px; image-rendering:pixelated; image-rendering:crisp-edges;
+    border:1px solid #999; border-radius:4px; background:#fff; flex-shrink:0;
+  }
+  .procBitsWrap{ max-height:230px; overflow:auto; border:1px solid #ddd; border-radius:6px; flex:1 1 160px; min-width:140px; }
+  table.procBitsTable{ border-collapse:collapse; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:11px; }
+  table.procBitsTable td{ border:1px solid #ccc; padding:1px 4px; text-align:center; white-space:nowrap; }
+  table.procBitsTable td.bitChanged{ background:#ffe08a; font-weight:bold; }
+  .procResultGrid{ display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .procArrow{ font-size:26px; font-weight:bold; color:#2fa360; align-self:center; }
+
+  .bridge{ margin-top:14px; }
+  .bridge button{ font-size:14px; font-weight:bold; padding:12px 18px; }
+
+  /* フレーム一覧（サムネ）: フレームの解像度に応じて極小表示 */
+  #thumbs{ display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
+  .thumbWrap{ display:inline-flex; flex-direction:column; align-items:center; position:relative; }
+  .thumb{ border:1px solid #aaa; border-radius:4px; overflow:hidden; cursor:pointer; display:grid; }
+  .thumb[data-current="true"]{ outline:3px solid #1e90ff; outline-offset:1px; }
+  .thumb span{ width:100%; height:100%; }
+  .thumbLabel{ font-size:11px; text-align:center; margin-top:2px; color:#555; }
+  .thumbDel{
+    position:absolute; top:-7px; right:-7px; width:19px; height:19px; padding:0;
+    border-radius:50%; border:1px solid #c0392b; background:#ff5252; color:#fff;
+    font-size:12px; line-height:1; cursor:pointer; z-index:2;
+  }
+  .thumbDel:hover{ background:#e03131; }
+
+  .topbar{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 4px; }
+  .statusbar{ font-size:12px; opacity:.85; margin-top:2px; }
+  .statusbar .badge{ display:inline-block; padding:2px 6px; border-radius:6px; background:#eee; border:1px solid #ccc; }
+  .statusbar .badge.erase{ background:#ffe9e9; border-color:#ffbcbc; }
+
+  /* ===== 圧縮の可視化 ===== */
+  .compBox{ border:1px dashed #999; border-radius:10px; padding:10px 12px; margin-top:8px; background:#fffef8; }
+  .compSummary{ font-size:13px; line-height:1.8; margin-bottom:8px; }
+  .compBar{ display:flex; flex-direction:column; gap:6px; margin-bottom:10px; max-width:460px; }
+  .compBarRow{ display:flex; align-items:center; gap:8px; font-size:12px; }
+  .compBarRow span{ width:70px; flex-shrink:0; }
+  .compBarTrack{ flex:1; background:#eee; border-radius:6px; height:16px; overflow:hidden; border:1px solid #ccc; }
+  .compBarFill{ height:100%; border-radius:6px 0 0 6px; transition:width .3s; }
+  .runsBox{ display:flex; flex-wrap:wrap; gap:4px; max-height:110px; overflow-y:auto; padding:6px; border:1px solid #ddd; border-radius:6px; background:#fff; margin-bottom:4px; }
+  .runChip{ display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:2px 6px; border:1px solid #ccc; border-radius:10px; background:#f5f5f5; white-space:nowrap; }
+  .runSwatch{ width:12px; height:12px; border-radius:3px; border:1px solid #999; display:inline-block; }
+  .diffTableWrap{ max-height:170px; overflow-y:auto; border:1px solid #ddd; border-radius:6px; }
+  table.diffFrameTable{ border-collapse:collapse; font-size:12px; width:100%; }
+  table.diffFrameTable th, table.diffFrameTable td{ border:1px solid #ccc; padding:3px 8px; text-align:center; }
+  table.diffFrameTable th{ background:#eee; position:sticky; top:0; }
+</style>
+</head>
+<body>
+  <h2>ドット絵 → 動画（32色・5bit／<strong><span id="gridLabel">32×32</span></strong>）</h2>
+
+  <div id="namebar" class="namebar">
+    <label for="studentName">👤 名前・出席番号など：</label>
+    <input type="text" id="studentName" placeholder="例）2組15番_山田" maxlength="30" autocomplete="off">
+    <span class="tip">↑保存するファイル名に自動でつきます（このパソコン・ブラウザに記憶されます）</span>
+  </div>
+
+  <div class="tip" style="margin-bottom:14px;">① まず「静止画モード」で1枚のドット絵を描こう → ② できたら「動画モードへコピー」→ ③ 少しずつ変えて「フレーム保存」を繰り返すとアニメーションになるよ。</div>
+
+  <div class="app">
+    <!-- ========== 左：パレット ========== -->
+    <div class="left-col">
+      <div>
+        <strong>色を選ぶ</strong>
+        <div class="tip">（クリックで選択／番号=5bit値）</div>
+      </div>
+      <div id="palette" aria-label="32色パレット（4列×8行）"></div>
+      <div class="legend">※ 0〜27: RGB系、28〜31: グレースケール（白・黒はRGB側に含む）。</div>
+
+      <div class="topbar">
+        <button id="toggleGrid" class="btn-like" style="width:100%;">16×16 ⇄ 32×32 切替</button>
+      </div>
+      <div class="tip">切替時：今の絵を最近傍で自動リサンプリング／保存済みフレームはクリアされます</div>
+
+      <div class="statusbar">
+        <span class="badge" id="dragHint">左ドラッグ＝塗る</span><br>
+        <span class="badge erase" id="eraseHint">右ドラッグ／Alt＋ドラッグ／長押しドラッグ＝消す</span>
+      </div>
+
+      <button id="btnClear" class="clear">🗑 キャンバスを全部消す</button>
+    </div>
+
+    <!-- ========== 右：キャンバス＋パネル ========== -->
+    <div class="right-col">
+      <div class="row">
+        <strong><span id="gridLabel2">32×32</span> のマスにペイント</strong>
+        <span class="tip">（右クリック・Alt・長押しで消しゴム／ドラッグ対応）</span>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="previewCanvas"></canvas>
+        <table id="board" aria-label="キャンバス"></table>
+      </div>
+
+      <!-- タブ切替 -->
+      <div class="tabs" role="tablist">
+        <button id="tabStaticBtn" class="tabBtn tab-static" role="tab" aria-selected="true">🖼 静止画モード</button>
+        <button id="tabVideoBtn" class="tabBtn tab-video" role="tab" aria-selected="false">🎬 動画モード</button>
+        <button id="tabProcessBtn" class="tabBtn tab-process" role="tab" aria-selected="false">🔧 デジタルデータの加工</button>
+      </div>
+
+      <!-- ===== 静止画パネル ===== -->
+      <div id="staticPanel" class="panel-box static" role="tabpanel">
+        <h3>静止画の保存・展開</h3>
+        <div class="bar red">
+          <button id="btnQuant">量子化</button>
+          <button id="btnCode">符号化（5bit）</button>
+          <button id="btnSaveText">テキスト保存（この1枚）</button>
+        </div>
+        <div class="tip" style="margin:-4px 0 8px;">↑保存したファイルは、先生の指示に従って提出してね。</div>
+        <div class="bar blue">
+          <button id="btnImportText">テキスト復号（1枚）</button>
+          <button id="btnCodeToQuant">逆量子化</button>
+          <button id="btnQuantToSample">再描画</button>
+        </div>
+        <input id="txtFile" type="file" accept=".txt,text/plain" />
+
+        <table id="resultTable" aria-label="結果表示テーブル"></table>
+
+        <div class="compBox">
+          <h3>圧縮を体験する：ランレングス圧縮（RLE）</h3>
+          <div class="tip" style="margin-bottom:8px;">同じ色が連続している部分を「色×連続数」でまとめて記録する方式。同じ色の塗りつぶしが多いほど小さくなるよ。</div>
+          <div class="bar gray" style="margin-bottom:8px;">
+            <button id="btnRleCalc">圧縮を計算して比較</button>
+            <button id="btnRleSave">RLE形式でテキスト保存</button>
+            <label class="btn-like" for="rleFile">RLE形式を読み込み</label>
+            <input id="rleFile" type="file" accept=".txt,text/plain" />
+          </div>
+          <div id="rleResult"></div>
+          <div id="runsBox" class="runsBox" style="display:none;"></div>
+        </div>
+
+        <details class="imgbox">
+          <summary>（任意）画像から自動で下絵を作る</summary>
+          <div class="imgbar">
+            <label class="btn-like" for="imgFile">画像取り込み</label>
+            <input id="imgFile" type="file" accept="image/*" />
+            <span>フィット:</span>
+            <select id="fitMode" title="画像の合わせ方">
+              <option value="cover">cover（中央トリミング）</option>
+              <option value="contain">contain（余白あり）</option>
+            </select>
+            <span>プレビュー不透明度:</span>
+            <input id="previewAlpha" type="range" min="0" max="100" value="45" />
+            <button id="btnAutoSample" title="プレビューから一括塗り（任意）">自動標本化</button>
+          </div>
+        </details>
+
+        <div class="bar purple bridge">
+          <button id="btnCopyToVideo">🎬 この絵を動画の最初のフレームにする（動画モードへ）</button>
+        </div>
+      </div>
+
+      <!-- ===== 動画パネル ===== -->
+      <div id="videoPanel" class="panel-box video" role="tabpanel" hidden>
+        <h3>フレームを作って動画にする</h3>
+        <div class="tip" style="margin-bottom:8px;">静止画を少しずつ変えて「フレーム保存」を繰り返すと、パラパラ漫画のように動くよ。</div>
+
+        <div class="bar purple">
+          <button id="btnFrameSave">フレーム保存</button>
+          <button id="btnPlay">再生</button>
+          <button id="btnStop">停止</button>
+          <label>切替間隔: <input id="speedRange" type="range" min="0" max="1000" step="1" value="773"><span id="speedLabel">600 ms</span></label>
+          <label><input id="loopChk" type="checkbox" checked> ループ</label>
+          <span id="status" class="tip">フレーム: 0 / 0</span>
+        </div>
+
+        <div id="thumbs"></div>
+
+        <div class="bar gray">
+          <button id="btnSeqExport">テキスト出力（連番フレーム・フル）</button>
+          <label class="btn-like" for="seqFile">テキスト読み込み（連番フレーム）</label>
+          <input id="seqFile" type="file" accept=".txt,text/plain" />
+          <button id="btnFramesClear">フレーム全削除</button>
+        </div>
+        <div class="tip" style="margin:-4px 0 8px;">↑保存したファイルは、先生の指示に従って提出してね。</div>
+
+        <div class="compBox">
+          <h3>圧縮を体験する：差分（フレーム間）圧縮</h3>
+          <div class="tip" style="margin-bottom:8px;">1枚目は全部そのまま記録し、2枚目以降は「前のフレームから変化した画素」だけを記録する方式。動きが少ないほど小さくなるよ。</div>
+          <div class="bar gray" style="margin-bottom:8px;">
+            <button id="btnDiffCalc">圧縮を計算して比較</button>
+            <button id="btnDiffSave">差分形式でテキスト保存</button>
+            <label class="btn-like" for="diffFile">差分形式を読み込み</label>
+            <input id="diffFile" type="file" accept=".txt,text/plain" />
+          </div>
+          <div id="diffResult"></div>
+          <div id="diffTableWrap" class="diffTableWrap" style="display:none;"><table id="diffTable" class="diffFrameTable"></table></div>
+        </div>
+      </div>
+
+      <!-- ===== デジタルデータの加工パネル ===== -->
+      <div id="processPanel" class="panel-box process" role="tabpanel" hidden>
+        <h3>画像を読み込んで加工してみよう</h3>
+        <div class="tip" style="margin-bottom:8px;">前の授業で「テキスト保存（この1枚）」したファイル、または今のキャンバスの絵を読み込んで、ボタン一つで加工できます。ドット絵の見た目と、5bitの0/1の並びが同時にどう変わるかを見比べてみよう。</div>
+
+        <div class="procGrid">
+          <div class="procSlot" id="procSlotA">
+            <h4>① 元の画像（A）</h4>
+            <div class="bar green">
+              <button id="btnLoadABoard">今のキャンバスから読み込む</button>
+              <label class="btn-like" for="procFileA">テキストファイルから読み込む</label>
+              <input id="procFileA" type="file" accept=".txt,text/plain" />
+            </div>
+            <div class="procPreview">
+              <canvas id="procCanvasA" class="procCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="procSlot" id="procSlotB">
+            <h4>② 合成用の画像（B）※「合成」のときだけ使用</h4>
+            <div class="bar green">
+              <button id="btnLoadBBoard">今のキャンバスから読み込む</button>
+              <label class="btn-like" for="procFileB">テキストファイルから読み込む</label>
+              <input id="procFileB" type="file" accept=".txt,text/plain" />
+            </div>
+            <div class="procPreview">
+              <canvas id="procCanvasB" class="procCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="bar purple" style="margin-top:12px;">
+          <button id="btnFlipH">左右反転</button>
+          <button id="btnFlipV">上下反転</button>
+          <button id="btnRotCW">90度回転（右）</button>
+          <button id="btnRotCCW">90度回転（左）</button>
+          <button id="btnInvertColor">色の変更（ビット反転）</button>
+          <button id="btnComposite">合成（A＋B）</button>
+          <button id="btnProcReset">Aをやり直す</button>
+        </div>
+
+        <h3 style="margin-top:14px;">加工の結果：変化前 → 変化後</h3>
+        <div class="procResultGrid">
+          <div class="procSlot">
+            <h4>変化前</h4>
+            <div class="procPreview">
+              <canvas id="procCanvasBefore" class="procCanvas"></canvas>
+              <div class="procBitsWrap"><table id="procBitsBefore" class="procBitsTable"></table></div>
+            </div>
+          </div>
+          <div class="procArrow">→</div>
+          <div class="procSlot">
+            <h4>変化後（<span id="procOpLabel">-</span>）</h4>
+            <div class="procPreview">
+              <canvas id="procCanvasAfter" class="procCanvas"></canvas>
+              <div class="procBitsWrap"><table id="procBitsAfter" class="procBitsTable"></table></div>
+            </div>
+          </div>
+        </div>
+        <div id="procSummary" class="compSummary"></div>
+
+        <div class="bar gray" style="margin-top:10px;">
+          <button id="btnProcApplyToBoard">この結果をキャンバスに反映する</button>
+          <button id="btnProcSaveText">この結果をテキスト保存</button>
+          <button id="btnProcUseAsA">この結果を新しい「A」にする（続けて加工）</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ========= パレット ========= */
+const PALETTE=[
+  {name:"White",hex:"#FFFFFF"},{name:"Black",hex:"#000000"},{name:"DeepRed",hex:"#7C0000"},
+  {name:"Red",hex:"#FF0000"},{name:"Coral",hex:"#FF7F50"},{name:"Orange",hex:"#FF7F00"},
+  {name:"Gold",hex:"#FFD700"},{name:"Yellow",hex:"#FFFF00"},{name:"Khaki",hex:"#F0E68C"},
+  {name:"YellowGreen",hex:"#9ACD32"},{name:"Lime",hex:"#00FF00"},{name:"SpringGreen",hex:"#00FF7F"},
+  {name:"Teal",hex:"#008080"},{name:"Cyan",hex:"#00FFFF"},{name:"Turquoise",hex:"#40E0D0"},
+  {name:"SkyBlue",hex:"#87CEEB"},{name:"DodgerBlue",hex:"#1E90FF"},{name:"Blue",hex:"#0000FF"},
+  {name:"Navy",hex:"#000080"},{name:"Indigo",hex:"#4B0082"},{name:"Purple",hex:"#800080"},
+  {name:"Magenta",hex:"#FF00FF"},{name:"Pink",hex:"#FFC0CB"},{name:"Salmon",hex:"#FA8072"},
+  {name:"Brown",hex:"#8B4513"},{name:"Sienna",hex:"#A0522D"},{name:"Olive",hex:"#808000"},
+  {name:"SlateBlue",hex:"#6A5ACD"},{name:"GrayLight",hex:"#DCDCDC"},{name:"Gray",hex:"#A9A9A9"},
+  {name:"GrayDark",hex:"#696969"},{name:"GrayDarker",hex:"#2B2B2B"}
+];
+
+/* ========= グリッド（16 or 32） ========= */
+let GRID_N = 32; // 初期は32×32
+const gridLabel = document.getElementById('gridLabel');
+const gridLabel2 = document.getElementById('gridLabel2');
+
+/* 動的に依存する定数（都度参照） */
+function rows(){ return GRID_N; }
+function cols(){ return GRID_N; }
+function pixels(){ return GRID_N*GRID_N; }
+const BITS_PER_PIXEL=5;
+
+let currentColorIndex=0,resultMode=null,resultMatrix=null;
+
+/* ---------- 名前（ファイル名に使う） ---------- */
+const NAME_STORAGE_KEY='dotpixel_student_name';
+const namebarEl=document.getElementById('namebar');
+const studentNameInput=document.getElementById('studentName');
+function sanitizeName(raw){
+  let s=String(raw||'').trim();
+  if(!s) return '';
+  s=s.replace(/[\\/:*?"<>|]/g,'');   // ファイル名に使えない文字を除去
+  s=s.replace(/\s+/g,'_');
+  return s.slice(0,24);
+}
+function getNameForFile(){
+  const s=sanitizeName(studentNameInput.value);
+  return s || '無記名';
+}
+function updateNamebarState(){
+  namebarEl.classList.toggle('empty', !sanitizeName(studentNameInput.value));
+}
+studentNameInput.addEventListener('input',()=>{
+  try{ localStorage.setItem(NAME_STORAGE_KEY, studentNameInput.value); }catch(e){}
+  updateNamebarState();
+});
+(function loadStudentName(){
+  try{
+    const v=localStorage.getItem(NAME_STORAGE_KEY);
+    if(v) studentNameInput.value=v;
+  }catch(e){}
+})();
+
+/* DOM参照 */
+const paletteEl=document.getElementById('palette');
+const boardEl=document.getElementById('board');
+const resultEl=document.getElementById('resultTable');
+const previewCv=document.getElementById('previewCanvas');
+const pctx=previewCv.getContext('2d',{willReadFrequently:true});
+
+const btnQuant=document.getElementById('btnQuant');
+const btnCode=document.getElementById('btnCode');
+const btnSaveText=document.getElementById('btnSaveText');
+const btnImportText=document.getElementById('btnImportText');
+const fileTxtInput=document.getElementById('txtFile');
+const btnCodeToQuant=document.getElementById('btnCodeToQuant');
+const btnQuantToSample=document.getElementById('btnQuantToSample');
+const btnClear=document.getElementById('btnClear');
+const toggleGridBtn=document.getElementById('toggleGrid');
+
+const fileImgInput=document.getElementById('imgFile');
+const fitModeSel=document.getElementById('fitMode');
+const previewAlphaRange=document.getElementById('previewAlpha');
+const btnAutoSample=document.getElementById('btnAutoSample');
+
+/* ▼ 動画UI要素 */
+const btnFrameSave=document.getElementById('btnFrameSave');
+const btnPlay=document.getElementById('btnPlay');
+const btnStop=document.getElementById('btnStop');
+const speedRange=document.getElementById('speedRange');
+const speedLabel=document.getElementById('speedLabel');
+
+/* 切替間隔スライダー：指数カーブ（左＝細かい／右＝大まか） */
+const SPEED_MIN_MS = 10;
+const SPEED_MAX_MS = 2000;
+const SPEED_RAW_MAX = 1000; // <input> の min=0,max=1000 に対応
+function sliderRawToMs(raw){
+  const t = Math.min(1, Math.max(0, Number(raw)/SPEED_RAW_MAX));
+  return Math.round(SPEED_MIN_MS * Math.pow(SPEED_MAX_MS/SPEED_MIN_MS, t));
+}
+function msToSliderRaw(ms){
+  const t = Math.log(ms/SPEED_MIN_MS) / Math.log(SPEED_MAX_MS/SPEED_MIN_MS);
+  return Math.round(Math.min(1,Math.max(0,t)) * SPEED_RAW_MAX);
+}
+function currentSpeedMs(){ return sliderRawToMs(speedRange.value); }
+const loopChk=document.getElementById('loopChk');
+const statusSpan=document.getElementById('status');
+const btnSeqExport=document.getElementById('btnSeqExport');
+const seqFile=document.getElementById('seqFile');
+const btnFramesClear=document.getElementById('btnFramesClear');
+const thumbsEl=document.getElementById('thumbs');
+
+/* ▼ タブ／ブリッジ */
+const tabStaticBtn=document.getElementById('tabStaticBtn');
+const tabVideoBtn=document.getElementById('tabVideoBtn');
+const tabProcessBtn=document.getElementById('tabProcessBtn');
+const staticPanel=document.getElementById('staticPanel');
+const videoPanel=document.getElementById('videoPanel');
+const processPanel=document.getElementById('processPanel');
+const btnCopyToVideo=document.getElementById('btnCopyToVideo');
+
+/* ▼ デジタルデータの加工UI要素 */
+const btnLoadABoard=document.getElementById('btnLoadABoard');
+const procFileA=document.getElementById('procFileA');
+const procCanvasA=document.getElementById('procCanvasA');
+const btnLoadBBoard=document.getElementById('btnLoadBBoard');
+const procFileB=document.getElementById('procFileB');
+const procCanvasB=document.getElementById('procCanvasB');
+const btnFlipH=document.getElementById('btnFlipH');
+const btnFlipV=document.getElementById('btnFlipV');
+const btnRotCW=document.getElementById('btnRotCW');
+const btnRotCCW=document.getElementById('btnRotCCW');
+const btnInvertColor=document.getElementById('btnInvertColor');
+const btnComposite=document.getElementById('btnComposite');
+const btnProcReset=document.getElementById('btnProcReset');
+const procCanvasBefore=document.getElementById('procCanvasBefore');
+const procBitsBefore=document.getElementById('procBitsBefore');
+const procCanvasAfter=document.getElementById('procCanvasAfter');
+const procBitsAfter=document.getElementById('procBitsAfter');
+const procOpLabelEl=document.getElementById('procOpLabel');
+const procSummaryEl=document.getElementById('procSummary');
+const btnProcApplyToBoard=document.getElementById('btnProcApplyToBoard');
+const btnProcSaveText=document.getElementById('btnProcSaveText');
+const btnProcUseAsA=document.getElementById('btnProcUseAsA');
+
+/* ▼ 圧縮UI要素 */
+const btnRleCalc=document.getElementById('btnRleCalc');
+const btnRleSave=document.getElementById('btnRleSave');
+const rleFile=document.getElementById('rleFile');
+const rleResultEl=document.getElementById('rleResult');
+const runsBoxEl=document.getElementById('runsBox');
+
+const btnDiffCalc=document.getElementById('btnDiffCalc');
+const btnDiffSave=document.getElementById('btnDiffSave');
+const diffFile=document.getElementById('diffFile');
+const diffResultEl=document.getElementById('diffResult');
+const diffTableWrapEl=document.getElementById('diffTableWrap');
+const diffTableEl=document.getElementById('diffTable');
+
+/* ---------- タブ切替（静止画／動画／デジタルデータの加工） ---------- */
+function setMode(mode){
+  tabStaticBtn.setAttribute('aria-selected', String(mode==='static'));
+  tabVideoBtn.setAttribute('aria-selected', String(mode==='video'));
+  tabProcessBtn.setAttribute('aria-selected', String(mode==='process'));
+  staticPanel.hidden = mode!=='static';
+  videoPanel.hidden = mode!=='video';
+  processPanel.hidden = mode!=='process';
+}
+tabStaticBtn.addEventListener('click',()=>setMode('static'));
+tabVideoBtn.addEventListener('click',()=>setMode('video'));
+tabProcessBtn.addEventListener('click',()=>setMode('process'));
+
+/* ---------- パレット ---------- */
+function buildPalette(){
+  paletteEl.innerHTML='';
+  PALETTE.forEach((c,idx)=>{
+    const sw=document.createElement('div');
+    sw.className='swatch';
+    sw.style.backgroundColor=c.hex;
+    sw.title=`#${idx}: ${c.name} (${c.hex})`;
+    sw.dataset.index=idx;
+    if(idx===currentColorIndex) sw.dataset.selected='true';
+    const lab=document.createElement('span'); lab.className='idx'; lab.textContent=idx; sw.appendChild(lab);
+    sw.addEventListener('click',()=>{
+      currentColorIndex=idx;
+      [...paletteEl.children].forEach(x=>x.removeAttribute('data-selected'));
+      sw.dataset.selected='true';
+    });
+    paletteEl.appendChild(sw);
+  });
+}
+
+/* ---------- 盤面生成 ---------- */
+function buildBoard(){
+  boardEl.innerHTML='';
+  for(let r=0;r<rows();r++){
+    const tr=document.createElement('tr');
+    for(let c=0;c<cols();c++){
+      const td=document.createElement('td');
+      td.dataset.row=r; td.dataset.col=c;
+      tr.appendChild(td);
+    }
+    boardEl.appendChild(tr);
+  }
+}
+
+/* ---------- セル操作 ---------- */
+function paintCell(td,paletteIndex){
+  let piece=td.querySelector('.piece');
+  if(!piece){ piece=document.createElement('div'); piece.className='piece'; td.appendChild(piece); }
+  const color=PALETTE[paletteIndex];
+  piece.style.backgroundColor=color.hex;
+  piece.dataset.index=paletteIndex;
+}
+function eraseCell(td){
+  const p=td.querySelector('.piece');
+  if(p) p.remove();
+}
+function tdToIndex(td){
+  const r = Number(td?.dataset?.row ?? -1);
+  const c = Number(td?.dataset?.col ?? -1);
+  return (r>=0 && c>=0) ? (r*cols()+c) : -1;
+}
+
+/* ---------- ボード⇔配列 ---------- */
+function readBoardAsIndices(){
+  const tds=boardEl.querySelectorAll('td'), values=[];
+  tds.forEach(td=>{
+    const piece=td.querySelector('.piece');
+    values.push(piece?Number(piece.dataset.index):0);
+  });
+  return values;
+}
+function toMatrix(list){
+  const need=pixels();
+  const arr=list.slice(0,need); while(arr.length<need) arr.push(0);
+  const mat=[]; for(let r=0;r<rows();r++) mat.push(arr.slice(r*cols(),(r+1)*cols()));
+  return mat;
+}
+function displayMatrix(values,mode){
+  const mat=Array.isArray(values[0])?values:toMatrix(values);
+  resultEl.innerHTML='';
+  for(let r=0;r<rows();r++){
+    const tr=document.createElement('tr');
+    for(let c=0;c<cols();c++){
+      const td=document.createElement('td');
+      td.textContent=mat[r][c];
+      tr.appendChild(td);
+    }
+    resultEl.appendChild(tr);
+  }
+  resultMode=mode||null;
+  resultMatrix=mat;
+}
+function flattenMatrix(mat){ return mat.flat?mat.flat():[].concat(...mat); }
+
+/* ---------- 量子化/符号化/テキストI-O（単枚） ---------- */
+function to5BitBinaryArray(indices){ return indices.map(v=>(v&31).toString(2).padStart(5,'0')); }
+function saveCodeAsText(){
+  const indices=readBoardAsIndices();
+  const bitsArr=to5BitBinaryArray(indices);
+  const lines=[];
+  for(let r=0;r<rows();r++) lines.push(bitsArr.slice(r*cols(),(r+1)*cols()).join(' '));
+  downloadText(`dot5bit_${cols()}x${rows()}_single_${getNameForFile()}.txt`,lines.join('\n'));
+}
+function downloadText(filename,text){
+  const blob=new Blob([text],{type:'text/plain;charset=utf-8;'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function importTextBitsAndShowCode(text){
+  const onlyBits=String(text).replace(/[^01]/g,'');
+  const TOTAL_BITS=pixels()*BITS_PER_PIXEL;
+  if(onlyBits.length<TOTAL_BITS) throw new Error(`ビット数不足（必要${TOTAL_BITS}, 入力${onlyBits.length}）`);
+  const used=onlyBits.slice(0,TOTAL_BITS);
+  const groups=[];
+  for(let i=0;i<TOTAL_BITS;i+=BITS_PER_PIXEL) groups.push(used.slice(i,i+BITS_PER_PIXEL));
+  displayMatrix(groups,'code');
+}
+
+/* ---------- プレビュー（cover / contain） ---------- */
+function sizePreviewToBoard(){
+  previewCv.width  = Math.round(previewCv.clientWidth  || previewCv.parentElement.clientWidth);
+  previewCv.height = Math.round(previewCv.clientHeight || previewCv.parentElement.clientHeight);
+}
+let lastImg=null;
+function drawImageToPreview(img,fitMode='cover'){
+  sizePreviewToBoard();
+  const dw=previewCv.width, dh=previewCv.height;
+  const sw=img.naturalWidth, sh=img.naturalHeight;
+  const destAR=dw/dh, srcAR=sw/sh;
+  pctx.clearRect(0,0,dw,dh);
+  if(fitMode==='contain'){
+    pctx.fillStyle='#000'; pctx.fillRect(0,0,dw,dh);
+    const scale=Math.min(dw/sw, dh/sh);
+    const cw=Math.max(1,Math.round(sw*scale));
+    const ch=Math.max(1,Math.round(sh*scale));
+    const dx=Math.floor((dw-cw)/2), dy=Math.floor((dh-ch)/2);
+    pctx.drawImage(img,0,0,sw,sh,dx,dy,cw,ch);
+  }else{
+    let sx,sy,sW,sH;
+    if(srcAR>destAR){ sH=sh; sW=Math.round(sh*destAR); sx=Math.floor((sw-sW)/2); sy=0; }
+    else{ sW=sw; sH=Math.round(sw/destAR); sx=0; sy=Math.floor((sh-sH)/2); }
+    pctx.drawImage(img,sx,sy,sW,sH,0,0,dw,dh);
+  }
+}
+
+/* ---------- 自動標本化（16/32両対応） ---------- */
+function hexToRgb(hex){ const h=hex.replace('#',''); return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]; }
+const PALETTE_RGB=PALETTE.map(p=>hexToRgb(p.hex));
+function nearestPaletteIndex(r,g,b){
+  let bestIdx=0,bestD=Infinity;
+  for(let i=0;i<PALETTE_RGB.length;i++){
+    const [pr,pg,pb]=PALETTE_RGB[i]; const dr=r-pr, dg=g-pg, db=b-pb;
+    const d=(dr*dr)*0.9+(dg*dg)*1.1+(db*db)*1.0;
+    if(d<bestD){ bestD=d; bestIdx=i; }
+  }
+  return bestIdx;
+}
+function autoSampleFromPreview(){
+  if(!lastImg){ alert('先に画像を取り込んでください。'); return; }
+  const off=document.createElement('canvas'); off.width=cols(); off.height=rows();
+  const octx=off.getContext('2d');
+  const sw=lastImg.naturalWidth, sh=lastImg.naturalHeight;
+  const fit=fitModeSel.value;
+  if(fit==='contain'){
+    octx.fillStyle='#000'; octx.fillRect(0,0,cols(),rows());
+    const scale=Math.min(cols()/sw, rows()/sh);
+    const dw=Math.max(1,Math.round(sw*scale));
+    const dh=Math.max(1,Math.round(sh*scale));
+    const dx=Math.floor((cols()-dw)/2), dy=Math.floor((rows()-dh)/2);
+    octx.drawImage(lastImg,0,0,sw,sh,dx,dy,dw,dh);
+  }else{
+    const destAR=cols()/rows(), srcAR=sw/sh;
+    let sx,sy,sW,sH;
+    if(srcAR>destAR){ sH=sh; sW=Math.round(sh*destAR); sx=Math.floor((sw-sW)/2); sy=0; }
+    else{ sW=sw; sH=Math.round(sw/destAR); sx=0; sy=Math.floor((sh-sH)/2); }
+    octx.drawImage(lastImg,sx,sy,sW,sH,0,0,cols(),rows());
+  }
+  const data=octx.getImageData(0,0,cols(),rows()).data;
+  const tds=boardEl.querySelectorAll('td');
+  for(let i=0;i<pixels();i++){
+    const r=data[i*4], g=data[i*4+1], b=data[i*4+2];
+    const idx=nearestPaletteIndex(r,g,b);
+    paintCell(tds[i],idx);
+  }
+}
+
+/* ---------- 画面リサイズ追従 ---------- */
+function onResize(){ if(lastImg){ drawImageToPreview(lastImg,fitModeSel.value); } }
+
+/* ========= ▼ 動画：フレーム管理（N×N対応） ========= */
+const frames=[];         // { n: 16|32, indices: number[n*n], bits: string[n*n] }
+let playTimer=null;
+let playIdx=0;
+
+function updateStatus(){
+  statusSpan.textContent = `フレーム: ${frames.length? (playIdx+1):0} / ${frames.length}`;
+  renderThumbs();
+}
+function indicesToBits(indices){ return to5BitBinaryArray(indices); }
+
+function applyIndicesToBoard(indices){
+  const tds=boardEl.querySelectorAll('td');
+  for(let i=0;i<pixels();i++){
+    const idx=Number(indices[i])&31; paintCell(tds[i],idx);
+  }
+}
+
+/* サムネ生成：解像度に応じて自動縮小（16→5px / 32→3px）＋削除ボタン */
+function renderThumbs(){
+  thumbsEl.innerHTML='';
+  frames.forEach((fr,idx)=>{
+    const wrap=document.createElement('div'); wrap.className='thumbWrap';
+    const th=document.createElement('div'); th.className='thumb'; th.dataset.index=idx;
+    if(idx===playIdx) th.dataset.current='true';
+
+    const px = fr.n===32 ? getComputedStyle(document.documentElement).getPropertyValue('--thumb-px-32').trim()
+                         : getComputedStyle(document.documentElement).getPropertyValue('--thumb-px-16').trim();
+    th.style.gridTemplateColumns = `repeat(${fr.n}, ${px})`;
+    th.style.gridAutoRows = px;
+
+    fr.indices.forEach(v=>{
+      const sp=document.createElement('span');
+      sp.style.backgroundColor=PALETTE[v].hex;
+      th.appendChild(sp);
+    });
+
+    th.addEventListener('click',()=>{
+      // グリッドが違えば自動切替
+      if(GRID_N!==fr.n) setGrid(fr.n, /*preserve*/ false);
+      playIdx=idx;
+      applyIndicesToBoard(fr.indices);
+      updateStatus();
+    });
+
+    const delBtn=document.createElement('button');
+    delBtn.type='button'; delBtn.className='thumbDel'; delBtn.textContent='×';
+    delBtn.title='このフレームを削除';
+    delBtn.addEventListener('click',(ev)=>{
+      ev.stopPropagation();
+      frames.splice(idx,1);
+      if(playIdx>=frames.length) playIdx=Math.max(0,frames.length-1);
+      updateStatus();
+    });
+
+    const lab=document.createElement('div'); lab.className='thumbLabel'; lab.textContent = `#${idx+1} (${fr.n}×${fr.n})`;
+    wrap.appendChild(th);
+    wrap.appendChild(delBtn);
+    wrap.appendChild(lab);
+    thumbsEl.appendChild(wrap);
+  });
+}
+
+/* フレーム保存 */
+btnFrameSave.addEventListener('click',()=>{
+  const indices=readBoardAsIndices();
+  const bits=indicesToBits(indices);
+  frames.push({n: GRID_N, indices, bits});
+  playIdx = frames.length-1;
+  updateStatus();
+  alert(`フレームを保存しました（合計 ${frames.length} 枚）。`);
+});
+
+/* 静止画 → 動画の最初のフレームにコピー */
+btnCopyToVideo.addEventListener('click',()=>{
+  if(frames.length>0){
+    if(!confirm('すでに保存されたフレームがあります。今の絵を最初のフレームとして動画を新しく始めますか？（保存済みのフレームは全て削除されます）')) return;
+  }
+  const indices=readBoardAsIndices();
+  frames.length=0;
+  frames.push({n: GRID_N, indices, bits: indicesToBits(indices)});
+  playIdx=0;
+  updateStatus();
+  setMode('video');
+  alert('この絵を動画の最初のフレームにしました。続きを少しずつ変えて描いたら「フレーム保存」で次のフレームを追加しましょう。');
+});
+
+/* 再生 */
+function startPlay(){
+  if(!frames.length){ alert('まずフレームを作って保存してください。'); return; }
+  // 現在グリッドと合わなければ合わせる
+  if(frames[0].n!==GRID_N) setGrid(frames[0].n, /*preserve*/ false);
+
+  stopPlay();
+  const interval = currentSpeedMs();
+  playTimer = setInterval(()=>{
+    const fr=frames[playIdx];
+    if(fr.n!==GRID_N){ setGrid(fr.n, false); }
+    applyIndicesToBoard(fr.indices);
+    playIdx++;
+    if(playIdx>=frames.length){
+      if(loopChk.checked){ playIdx=0; } else { stopPlay(); }
+    }
+    updateStatus();
+  }, interval);
+}
+function stopPlay(){
+  if(playTimer){ clearInterval(playTimer); playTimer=null; }
+}
+btnPlay.addEventListener('click',startPlay);
+btnStop.addEventListener('click',stopPlay);
+
+speedRange.addEventListener('input',()=>{
+  speedLabel.textContent = `${currentSpeedMs()} ms`;
+  if(playTimer){ startPlay(); } // 再設定
+});
+
+/* 連番フレーム：テキスト出力（ヘッダにNxNを明記・毎フレーム全部保存） */
+btnSeqExport.addEventListener('click',()=>{
+  if(!frames.length){ alert('出力するフレームがありません。'); return; }
+  const n = frames[0].n;
+  const lines=[];
+  lines.push(`# DOTVIDEO ${n}x${n} 5bit`);
+  lines.push(`# FRAMES: ${frames.length}`);
+  lines.push(`# FORMAT: frame毎に${n}行、各行は5bit(0/1)×${n}を空白区切り, 区切りは"---"`);
+  lines.push('');
+  frames.forEach((fr,idx)=>{
+    lines.push(`--- frame ${idx+1}`);
+    for(let r=0;r<fr.n;r++){
+      const rowBits = fr.bits.slice(r*n,(r+1)*n).join(' ');
+      lines.push(rowBits);
+    }
+  });
+  downloadText(`dotvideo_${n}x${n}_5bit_${getNameForFile()}.txt`, lines.join('\n'));
+});
+
+/* 連番フレーム：テキスト読み込み（ヘッダからNxNを推定） */
+seqFile.addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const text=String(r.result);
+      const parsed=parseDotVideoText(text);
+      frames.length=0;
+      parsed.forEach(fr=>frames.push(fr));
+      // 読み込んだフレームの解像度へ切替
+      if(frames.length && frames[0].n!==GRID_N) setGrid(frames[0].n, false);
+      playIdx=0;
+      updateStatus();
+      alert(`読み込み完了：${frames.length} フレーム。`);
+    }catch(err){
+      alert('読み込み失敗: '+err.message);
+    } finally{
+      seqFile.value='';
+    }
+  };
+  r.readAsText(f,'utf-8');
+});
+
+function parseDotVideoText(text){
+  const headerMatch = text.match(/DOTVIDEO\s+(\d+)x\1/i); // NxN
+  const nHeader = headerMatch ? parseInt(headerMatch[1],10) : null;
+  // 区切りで分解
+  const blocks=text.split(/\n\s*---[^\n]*\n/).map(s=>s.trim());
+  const framesParsed=[];
+  let n = nHeader || GRID_N;
+
+  blocks.forEach(block=>{
+    const lines=block.split('\n').map(s=>s.trim()).filter(s=>s && !s.startsWith('#'));
+    if(!lines.length) return;
+    if(!nHeader){
+      // 先頭行のトークン数でn推定
+      const first = lines[0].split(/\s+/).filter(Boolean);
+      if(first.length===16 || first.length===32) n = first.length;
+    }
+    if(lines.length<n) return;
+    const use=lines.slice(0,n);
+    const bits=[];
+    for(const ln of use){
+      const cells=ln.split(/\s+/);
+      if(cells.length!==n) return;
+      for(const b of cells){
+        if(!/^[01]{5}$/.test(b)) return;
+        bits.push(b);
+      }
+    }
+    if(bits.length!==(n*n)) return;
+    const indices = bits.map(b=>parseInt(b,2)&31);
+    framesParsed.push({n, indices, bits});
+  });
+  if(!framesParsed.length) throw new Error('フレーム形式を認識できません（--- 区切りとNxNの5bit行を確認）');
+  return framesParsed;
+}
+
+/* フレーム全削除 */
+btnFramesClear.addEventListener('click',()=>{
+  if(!frames.length){ return; }
+  if(confirm('保存された全フレームを削除しますか？')){
+    frames.length=0; playIdx=0; updateStatus(); renderThumbs();
+  }
+});
+
+/* ---------- 切替：16×16 ⇄ 32×32（最近傍リサンプリング） ---------- */
+function resampleIndices(src, srcN, dstN){
+  const out = new Array(dstN*dstN).fill(0);
+  for(let r=0;r<dstN;r++){
+    const sr = Math.min(srcN-1, Math.floor(r*srcN/dstN));
+    for(let c=0;c<dstN;c++){
+      const sc = Math.min(srcN-1, Math.floor(c*srcN/dstN));
+      out[r*dstN + c] = src[sr*srcN + sc] | 0;
+    }
+  }
+  return out;
+}
+function setGrid(n, preserve=true){
+  if(n!==16 && n!==32) return;
+  const oldN = GRID_N;
+  let carry = null;
+  if(preserve){
+    const src = readBoardAsIndices();
+    carry = (oldN===n) ? src : resampleIndices(src, oldN, n);
+  }
+  GRID_N = n;
+  document.documentElement.style.setProperty('--grid-n', String(GRID_N));
+  gridLabel.textContent = `${GRID_N}×${GRID_N}`;
+  gridLabel2.textContent = `${GRID_N}×${GRID_N}`;
+
+  buildBoard();
+
+  if(carry){
+    const tds=boardEl.querySelectorAll('td');
+    for(let i=0;i<pixels();i++){ paintCell(tds[i], carry[i]&31); }
+  }
+
+  sizePreviewToBoard();
+  if(lastImg) drawImageToPreview(lastImg,fitModeSel.value);
+
+  frames.length=0; playIdx=0; updateStatus();
+  clearCompResults();
+}
+toggleGridBtn.addEventListener('click',()=>{
+  const next = (GRID_N===32)?16:32;
+  setGrid(next, /*preserve*/ true);
+});
+
+/* ---------- “右クリック／Alt／長押し”消しゴム & ドラッグ連続描画 ---------- */
+/* ポインタ統一イベントで実装（マウス・タッチ・ペン対応） */
+let isPointerDown = false;
+let isErasing = false;
+let longPressTimer = null;
+let paintedIndexSet = new Set(); // 1ドラッグ中の重複処理抑止
+const LONG_PRESS_MS = 400;
+
+/* セル取得（pointer eventの位置から） */
+function getCellFromPointerEvent(e){
+  const target = e.target.closest('td') || document.elementFromPoint(e.clientX, e.clientY)?.closest?.('td');
+  if(target && boardEl.contains(target)) return target;
+  return null;
+}
+
+/* 委譲で contextmenu を握る（右クリックメニュー無効化＆消しゴム） */
+boardEl.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const td = e.target.closest('td');
+  if (td && boardEl.contains(td)) {
+    eraseCell(td);
+  }
+});
+
+/* pointerdown：描画開始 */
+boardEl.addEventListener('pointerdown', (e) => {
+  // 左/右/中 全部拾う。右(2)なら即消しゴム。
+  if(e.pointerType === 'mouse' && e.button === 1) return; // 中クリックは無視
+  isPointerDown = true;
+  paintedIndexSet.clear();
+
+  // Alt か 右ボタン なら消しゴム
+  isErasing = (e.button === 2) || e.altKey;
+
+  const td = getCellFromPointerEvent(e);
+  if(td){
+    const idx = tdToIndex(td);
+    if(idx>=0 && !paintedIndexSet.has(idx)){
+      if(isErasing) eraseCell(td);
+      else paintCell(td, currentColorIndex);
+      paintedIndexSet.add(idx);
+    }
+  }
+
+  // 長押しで消しゴム（タッチ/左ボタン想定）
+  clearTimeout(longPressTimer);
+  longPressTimer = setTimeout(()=>{
+    if(isPointerDown){
+      isErasing = true;  // 長押しが成立したら以後ドラッグ消去
+      const td2 = getCellFromPointerEvent(e);
+      if(td2){
+        const idx2 = tdToIndex(td2);
+        if(idx2>=0 && !paintedIndexSet.has(idx2)){
+          eraseCell(td2);
+          paintedIndexSet.add(idx2);
+        }
+      }
+    }
+  }, LONG_PRESS_MS);
+
+  // キャプチャ（ドラッグが盤面外に出ても追跡）
+  boardEl.setPointerCapture(e.pointerId);
+});
+
+/* pointermove：ドラッグ連続塗り/消し */
+boardEl.addEventListener('pointermove', (e) => {
+  if(!isPointerDown) return;
+  const td = getCellFromPointerEvent(e);
+  if(!td) return;
+  const idx = tdToIndex(td);
+  if(idx<0 || paintedIndexSet.has(idx)) return;
+
+  if(isErasing) eraseCell(td);
+  else paintCell(td, currentColorIndex);
+  paintedIndexSet.add(idx);
+});
+
+/* pointerup / pointercancel：終了 */
+function endStroke(e){
+  if(!isPointerDown) return;
+  isPointerDown = false;
+  clearTimeout(longPressTimer);
+  longPressTimer = null;
+  // 右ボタンや長押しによる一時的な消しゴムは終了時に解除
+  isErasing = false;
+  paintedIndexSet.clear();
+  try{ boardEl.releasePointerCapture(e.pointerId); }catch{}
+}
+boardEl.addEventListener('pointerup', endStroke);
+boardEl.addEventListener('pointercancel', endStroke);
+boardEl.addEventListener('lostpointercapture', endStroke);
+
+/* クリック（単発）: Alt+左＝消しゴム／通常＝塗る */
+boardEl.addEventListener('click', (e) => {
+  const td = e.target.closest('td');
+  if(!td) return;
+  if(e.altKey){ eraseCell(td); }
+  else if(e.button !== 2){ paintCell(td, currentColorIndex); }
+});
+
+/* ========= イベント（静止画系） ========= */
+btnQuant.addEventListener('click',()=>{ displayMatrix(readBoardAsIndices(),'quant'); });
+btnCode.addEventListener('click',()=>{ displayMatrix(to5BitBinaryArray(readBoardAsIndices()),'code'); });
+btnSaveText.addEventListener('click',saveCodeAsText);
+
+btnImportText.addEventListener('click',()=>fileTxtInput.click());
+fileTxtInput.addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ try{ importTextBitsAndShowCode(r.result); alert('テキストを復号して「符号化（5bit）」表に展開しました。\n必要に応じて「逆量子化」→「再描画」。'); }catch(err){ alert('復号失敗: '+err.message); } finally{ fileTxtInput.value=''; } };
+  r.readAsText(f,'utf-8');
+});
+btnCodeToQuant.addEventListener('click',()=>{
+  if(resultMode!=='code'||!resultMatrix){ alert('まず「テキスト復号」または「符号化」で5bit表を表示してください。'); return; }
+  displayMatrix(resultMatrix.map(row=>row.map(s=>parseInt(String(s),2))),'quant');
+});
+btnQuantToSample.addEventListener('click',()=>{
+  if(resultMode!=='quant'||!resultMatrix){ alert('まず「量子化」または「逆量子化」で0〜31の表を表示してください。'); return; }
+  const tds=boardEl.querySelectorAll('td'); const flat=flattenMatrix(resultMatrix);
+  for(let i=0;i<pixels();i++){ const idx=Number(flat[i])&31; paintCell(tds[i],idx); }
+});
+btnClear.addEventListener('click',()=>{
+  boardEl.querySelectorAll('.piece').forEach(p=>p.remove());
+  resultEl.innerHTML=''; resultMode=null; resultMatrix=null;
+});
+
+/* 画像取り込み */
+fileImgInput.addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const url=URL.createObjectURL(f); const img=new Image();
+  img.onload=()=>{ lastImg=img; drawImageToPreview(img,fitModeSel.value); URL.revokeObjectURL(url); fileImgInput.value=''; };
+  img.src=url;
+});
+fitModeSel.addEventListener('change',()=>{ if(lastImg) drawImageToPreview(lastImg,fitModeSel.value); });
+previewAlphaRange.addEventListener('input',()=>{ previewCv.style.opacity=String(Number(previewAlphaRange.value)/100); });
+btnAutoSample.addEventListener('click',autoSampleFromPreview);
+
+/* ========= ▼ 圧縮の可視化（ランレングス／差分） ========= */
+function clearCompResults(){
+  rleResultEl.innerHTML=''; runsBoxEl.style.display='none'; runsBoxEl.innerHTML='';
+  diffResultEl.innerHTML=''; diffTableWrapEl.style.display='none'; diffTableEl.innerHTML='';
+}
+
+/* ---- ランレングス圧縮（静止画） ---- */
+function bitsForCount(maxCount){ return Math.max(1, Math.ceil(Math.log2(maxCount+1))); }
+function computeRuns(indices){
+  const runs=[];
+  let prev=null, count=0;
+  indices.forEach(v=>{
+    if(v===prev){ count++; }
+    else{ if(prev!==null) runs.push({color:prev,count}); prev=v; count=1; }
+  });
+  if(prev!==null) runs.push({color:prev,count});
+  return runs;
+}
+function renderCompBar(container, rawBits, compBits){
+  const ratio = rawBits>0 ? compBits/rawBits : 0;
+  const fillPct = Math.min(100, ratio*100);
+  const div=document.createElement('div'); div.className='compBar';
+  div.innerHTML = `
+    <div class="compBarRow"><span>元データ</span><div class="compBarTrack"><div class="compBarFill" style="width:100%; background:#5a8cff;"></div></div></div>
+    <div class="compBarRow"><span>圧縮後</span><div class="compBarTrack"><div class="compBarFill" style="width:${fillPct}%; background:#ff6b6b;"></div></div></div>
+  `;
+  container.appendChild(div);
+}
+function renderRLEResult(){
+  const indices=readBoardAsIndices();
+  const runs=computeRuns(indices);
+  const cBits=bitsForCount(pixels());
+  const rawBits=pixels()*BITS_PER_PIXEL;
+  const rleBits=runs.length*(BITS_PER_PIXEL+cBits);
+  const ratio = rawBits>0 ? rleBits/rawBits : 0;
+  const pct=(ratio*100).toFixed(1);
+  const savedPct=(100-ratio*100).toFixed(1);
+
+  rleResultEl.innerHTML='';
+  const summary=document.createElement('div'); summary.className='compSummary';
+  summary.innerHTML = `
+    <div>元データ：${pixels()}画素 × 5bit = <b>${rawBits} bit</b>（${(rawBits/8).toFixed(1)} byte）</div>
+    <div>RLE圧縮：${runs.length}個の連続区間 ×（色5bit＋個数${cBits}bit）= <b>${rleBits} bit</b>（${(rleBits/8).toFixed(1)} byte）</div>
+    <div>圧縮率：<b>${pct}%</b>（${savedPct}%削減）${ratio>=1?'　※同じ色の連続が少ないため、RLEでは逆に大きくなっています':''}</div>
+  `;
+  rleResultEl.appendChild(summary);
+  renderCompBar(rleResultEl, rawBits, rleBits);
+
+  runsBoxEl.style.display='flex';
+  runsBoxEl.innerHTML='';
+  runs.forEach(rn=>{
+    const chip=document.createElement('span'); chip.className='runChip';
+    const sw=document.createElement('span'); sw.className='runSwatch'; sw.style.backgroundColor=PALETTE[rn.color].hex;
+    chip.appendChild(sw);
+    chip.appendChild(document.createTextNode(`×${rn.count}`));
+    runsBoxEl.appendChild(chip);
+  });
+}
+btnRleCalc.addEventListener('click',renderRLEResult);
+
+function saveRLEAsText(){
+  const indices=readBoardAsIndices();
+  const runs=computeRuns(indices);
+  const lines=[`# RLE ${cols()}x${rows()} 5bit`,`# RUNS: ${runs.length}`,`# ORIGINAL_PIXELS: ${pixels()}`,''];
+  runs.forEach(rn=>lines.push(`${rn.color},${rn.count}`));
+  downloadText(`dot5bit_${cols()}x${rows()}_RLE_${getNameForFile()}.txt`, lines.join('\n'));
+}
+btnRleSave.addEventListener('click',saveRLEAsText);
+
+rleFile.addEventListener('change', e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const text=String(r.result);
+      const bodyLines=text.split('\n').map(s=>s.trim()).filter(s=>s && !s.startsWith('#'));
+      const indices=[];
+      bodyLines.forEach(ln=>{
+        const parts=ln.split(',');
+        const c=parseInt(parts[0],10), n=parseInt(parts[1],10);
+        if(Number.isFinite(c) && Number.isFinite(n)){
+          for(let i=0;i<n;i++) indices.push(c&31);
+        }
+      });
+      if(indices.length<pixels()) throw new Error(`画素数不足（必要${pixels()}, 復元${indices.length}）`);
+      const tds=boardEl.querySelectorAll('td');
+      for(let i=0;i<pixels();i++) paintCell(tds[i], indices[i]&31);
+      alert('RLE圧縮データを読み込み、キャンバスに復元しました。');
+    }catch(err){ alert('読み込み失敗: '+err.message); } finally{ rleFile.value=''; }
+  };
+  r.readAsText(f,'utf-8');
+});
+
+/* ---- 差分圧縮（動画） ---- */
+function bitsForPosition(px){ return Math.max(1, Math.ceil(Math.log2(px))); }
+function computeDiffStats(){
+  if(!frames.length) return null;
+  const n=frames[0].n, px=n*n;
+  const pBits=bitsForPosition(px);
+  const perFrame=[{idx:0, changed:px, bits:px*BITS_PER_PIXEL}];
+  let diffTotalBits = px*BITS_PER_PIXEL; // 1枚目は全部保存
+  for(let i=1;i<frames.length;i++){
+    const prev=frames[i-1].indices, cur=frames[i].indices;
+    let changed=0;
+    for(let k=0;k<px;k++){ if((prev[k]&31)!==(cur[k]&31)) changed++; }
+    const bits = changed*(pBits+BITS_PER_PIXEL);
+    diffTotalBits += bits;
+    perFrame.push({idx:i, changed, bits});
+  }
+  const fullTotalBits = frames.length*px*BITS_PER_PIXEL;
+  return {n, px, pBits, perFrame, diffTotalBits, fullTotalBits};
+}
+function renderDiffResult(){
+  const stats=computeDiffStats();
+  diffResultEl.innerHTML='';
+  if(!stats){
+    diffResultEl.innerHTML = '<div class="compSummary">まずフレームを保存してください。</div>';
+    diffTableWrapEl.style.display='none';
+    return;
+  }
+  const ratio = stats.fullTotalBits>0 ? stats.diffTotalBits/stats.fullTotalBits : 0;
+  const pct=(ratio*100).toFixed(1);
+  const savedPct=(100-ratio*100).toFixed(1);
+
+  const summary=document.createElement('div'); summary.className='compSummary';
+  summary.innerHTML = `
+    <div>毎回全部保存：${frames.length}枚 × ${stats.px}画素 × 5bit = <b>${stats.fullTotalBits} bit</b>（${(stats.fullTotalBits/8).toFixed(1)} byte）</div>
+    <div>差分だけ保存：<b>${stats.diffTotalBits} bit</b>（${(stats.diffTotalBits/8).toFixed(1)} byte）　※1枚目は全部、2枚目以降は変化した画素だけ（位置${stats.pBits}bit＋色5bit）</div>
+    <div>圧縮率：<b>${pct}%</b>（${savedPct}%削減）</div>
+  `;
+  diffResultEl.appendChild(summary);
+  renderCompBar(diffResultEl, stats.fullTotalBits, stats.diffTotalBits);
+
+  diffTableWrapEl.style.display='block';
+  diffTableEl.innerHTML='';
+  const head=document.createElement('tr');
+  ['フレーム','変化した画素数','データ量(bit)'].forEach(h=>{const th=document.createElement('th'); th.textContent=h; head.appendChild(th);});
+  diffTableEl.appendChild(head);
+  stats.perFrame.forEach(f=>{
+    const tr=document.createElement('tr');
+    const t1=document.createElement('td'); t1.textContent=`#${f.idx+1}`;
+    const t2=document.createElement('td'); t2.textContent = f.idx===0 ? `${f.changed}（全部）` : String(f.changed);
+    const t3=document.createElement('td'); t3.textContent=String(f.bits);
+    tr.appendChild(t1); tr.appendChild(t2); tr.appendChild(t3);
+    diffTableEl.appendChild(tr);
+  });
+}
+btnDiffCalc.addEventListener('click',renderDiffResult);
+
+function saveDiffAsText(){
+  if(!frames.length){ alert('保存するフレームがありません。'); return; }
+  const n=frames[0].n;
+  const lines=[`# DOTVIDEO_DIFF ${n}x${n} 5bit`, `# FRAMES: ${frames.length}`, ''];
+  let prev=null;
+  frames.forEach((fr,idx)=>{
+    if(idx===0){
+      lines.push(`--- frame ${idx+1} FULL`);
+      for(let r=0;r<n;r++){
+        lines.push(fr.bits.slice(r*n,(r+1)*n).join(' '));
+      }
+    }else{
+      const changes=[];
+      for(let k=0;k<fr.indices.length;k++){
+        if((prev.indices[k]&31)!==(fr.indices[k]&31)) changes.push([k, fr.indices[k]&31]);
+      }
+      lines.push(`--- frame ${idx+1} DIFF ${changes.length}`);
+      changes.forEach(([pos,col])=>lines.push(`${pos},${col}`));
+    }
+    lines.push('');
+    prev=fr;
+  });
+  downloadText(`dotvideo_${n}x${n}_DIFF_${getNameForFile()}.txt`, lines.join('\n'));
+}
+btnDiffSave.addEventListener('click',saveDiffAsText);
+
+function parseDotVideoDiffText(text){
+  const headerMatch=text.match(/DOTVIDEO_DIFF\s+(\d+)x\1/i);
+  if(!headerMatch) throw new Error('DIFF形式のヘッダーが見つかりません');
+  const n=parseInt(headerMatch[1],10);
+  const px=n*n;
+  const rawBlocks=text.split(/(?=--- frame)/);
+  const blocks=rawBlocks.map(s=>s.trim()).filter(s=>/^---\s*frame/i.test(s));
+  const parsedFrames=[];
+  let prevIndices=null;
+
+  blocks.forEach(block=>{
+    const lines=block.split('\n').map(s=>s.trim()).filter(s=>s.length);
+    const headerLine=lines[0];
+    if(/FULL/i.test(headerLine)){
+      const rowsArr=lines.slice(1,1+n);
+      if(rowsArr.length<n) throw new Error('FULLフレームの行数不足');
+      const bits=[];
+      rowsArr.forEach(ln=>{
+        ln.split(/\s+/).forEach(b=>{
+          if(!/^[01]{5}$/.test(b)) throw new Error('ビット形式エラー');
+          bits.push(b);
+        });
+      });
+      const indices=bits.map(b=>parseInt(b,2)&31);
+      prevIndices=indices;
+      parsedFrames.push({n, indices, bits: to5BitBinaryArray(indices)});
+    }else{
+      const m=headerLine.match(/DIFF\s+(\d+)/i);
+      const count=m?parseInt(m[1],10):0;
+      if(!prevIndices) throw new Error('最初のフレームはFULLである必要があります');
+      const indices=prevIndices.slice();
+      const changeLines=lines.slice(1,1+count);
+      changeLines.forEach(ln=>{
+        const parts=ln.split(',');
+        const pos=parseInt(parts[0],10), col=parseInt(parts[1],10)&31;
+        if(pos>=0 && pos<px) indices[pos]=col;
+      });
+      prevIndices=indices;
+      parsedFrames.push({n, indices, bits: to5BitBinaryArray(indices)});
+    }
+  });
+  if(!parsedFrames.length) throw new Error('フレームを読み取れませんでした');
+  return parsedFrames;
+}
+
+diffFile.addEventListener('change', e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const text=String(r.result);
+      const parsed=parseDotVideoDiffText(text);
+      frames.length=0;
+      parsed.forEach(fr=>frames.push(fr));
+      if(frames.length && frames[0].n!==GRID_N) setGrid(frames[0].n, false);
+      playIdx=0;
+      updateStatus();
+      alert(`差分形式を読み込みました：${frames.length} フレーム。`);
+    }catch(err){ alert('読み込み失敗: '+err.message); } finally{ diffFile.value=''; }
+  };
+  r.readAsText(f,'utf-8');
+});
+
+/* ========= ▼ デジタルデータの加工（反転・回転・色変更・合成） ========= */
+let procA=null;      // {n, indices}  読み込んだ元画像A
+let procB=null;      // {n, indices}  合成用の画像B
+let procBefore=null; // {n, indices}  直前の「変化前」スナップショット
+let procAfter=null;  // {n, indices}  直前の「変化後」結果
+
+/* テキスト（「テキスト保存（この1枚）」形式）から1枚の画像を読み取る */
+function parseSingleImageBitsText(text){
+  const tokens=[];
+  String(text).split('\n').forEach(ln=>{
+    ln.trim().split(/\s+/).forEach(t=>{ if(/^[01]{5}$/.test(t)) tokens.push(t); });
+  });
+  const total=tokens.length;
+  const n=Math.round(Math.sqrt(total));
+  if(!total || n<1 || n*n!==total || (n!==16 && n!==32)){
+    throw new Error(`ファイル形式が正しくありません（読み取れたピクセル数: ${total}）`);
+  }
+  const indices=tokens.map(b=>parseInt(b,2)&31);
+  return {n, indices};
+}
+
+/* インデックス配列をキャンバスにドット絵として描画（等倍ピクセル→CSSで拡大表示） */
+function drawIndicesToCanvas(canvas, indices, n){
+  canvas.width=n; canvas.height=n;
+  const ctx=canvas.getContext('2d');
+  const img=ctx.createImageData(n,n);
+  for(let i=0;i<n*n;i++){
+    const idx=Number(indices[i])&31;
+    const [r,g,b]=PALETTE_RGB[idx];
+    img.data[i*4]=r; img.data[i*4+1]=g; img.data[i*4+2]=b; img.data[i*4+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+}
+
+/* 5bitビット表（変化した位置を黄色でハイライト可能） */
+function renderProcBitsTable(tableEl, indices, n, diffSet){
+  tableEl.innerHTML='';
+  const bits=to5BitBinaryArray(indices);
+  for(let r=0;r<n;r++){
+    const tr=document.createElement('tr');
+    for(let c=0;c<n;c++){
+      const i=r*n+c;
+      const td=document.createElement('td');
+      td.textContent=bits[i];
+      if(diffSet && diffSet.has(i)) td.classList.add('bitChanged');
+      tr.appendChild(td);
+    }
+    tableEl.appendChild(tr);
+  }
+}
+
+/* ---- 加工の中身（すべて単純な配列の並べ替え／ビット演算） ---- */
+function opFlipH(indices,n){ // 左右反転
+  const out=new Array(n*n);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) out[r*n+c]=indices[r*n+(n-1-c)];
+  return out;
+}
+function opFlipV(indices,n){ // 上下反転
+  const out=new Array(n*n);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) out[r*n+c]=indices[(n-1-r)*n+c];
+  return out;
+}
+function opRotateCW(indices,n){ // 90度回転（右＝時計回り）
+  const out=new Array(n*n);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) out[r*n+c]=indices[(n-1-c)*n+r];
+  return out;
+}
+function opRotateCCW(indices,n){ // 90度回転（左＝反時計回り）
+  const out=new Array(n*n);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) out[r*n+c]=indices[c*n+(n-1-r)];
+  return out;
+}
+function opInvertColor(indices){ // 色の変更＝5bitをすべて反転（0⇔1）＝31-v
+  return indices.map(v=>31-(Number(v)&31));
+}
+function opComposite(aIndices, bIndices, n, bgIndex=0){ // 合成＝Bの「白(背景)以外」をAに重ねる
+  const out=aIndices.slice();
+  for(let i=0;i<n*n;i++){ if((Number(bIndices[i])&31)!==bgIndex) out[i]=Number(bIndices[i])&31; }
+  return out;
+}
+
+function updateProcAPreview(){ if(procA) drawIndicesToCanvas(procCanvasA, procA.indices, procA.n); }
+function updateProcBPreview(){ if(procB) drawIndicesToCanvas(procCanvasB, procB.indices, procB.n); }
+
+function loadProcAFromBoard(){
+  procA={n:GRID_N, indices:readBoardAsIndices()};
+  updateProcAPreview();
+}
+function loadProcBFromBoard(){
+  procB={n:GRID_N, indices:readBoardAsIndices()};
+  updateProcBPreview();
+}
+btnLoadABoard.addEventListener('click',loadProcAFromBoard);
+btnLoadBBoard.addEventListener('click',loadProcBFromBoard);
+
+procFileA.addEventListener('change', e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{ procA=parseSingleImageBitsText(r.result); updateProcAPreview(); }
+    catch(err){ alert('読み込み失敗: '+err.message); }
+    finally{ procFileA.value=''; }
+  };
+  r.readAsText(f,'utf-8');
+});
+procFileB.addEventListener('change', e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{ procB=parseSingleImageBitsText(r.result); updateProcBPreview(); }
+    catch(err){ alert('読み込み失敗: '+err.message); }
+    finally{ procFileB.value=''; }
+  };
+  r.readAsText(f,'utf-8');
+});
+
+function renderProcResult(){
+  if(!procBefore || !procAfter) return;
+  drawIndicesToCanvas(procCanvasBefore, procBefore.indices, procBefore.n);
+  drawIndicesToCanvas(procCanvasAfter, procAfter.indices, procAfter.n);
+  const len=Math.min(procBefore.indices.length, procAfter.indices.length);
+  const diffSet=new Set();
+  for(let i=0;i<len;i++){ if((Number(procBefore.indices[i])&31)!==(Number(procAfter.indices[i])&31)) diffSet.add(i); }
+  renderProcBitsTable(procBitsBefore, procBefore.indices, procBefore.n, null);
+  renderProcBitsTable(procBitsAfter, procAfter.indices, procAfter.n, diffSet);
+  const changed=diffSet.size, total=procAfter.indices.length;
+  procSummaryEl.innerHTML = `
+    <div>ビットが変化した画素数：<b>${changed}</b> / ${total}（${total?((changed/total)*100).toFixed(1):'0.0'}%）</div>
+    <div>右側の5bit表で、黄色くなっているマスが「変化前」と値が変わった画素だよ。</div>
+  `;
+}
+
+function runProcOp(label, fn){
+  if(!procA){ alert('先に「① 元の画像（A）」を読み込んでください。'); return; }
+  const before={n:procA.n, indices:procA.indices.slice()};
+  const after={n:procA.n, indices:fn(procA.indices, procA.n)};
+  procBefore=before; procAfter=after;
+  procOpLabelEl.textContent=label;
+  renderProcResult();
+}
+btnFlipH.addEventListener('click',()=>runProcOp('左右反転', opFlipH));
+btnFlipV.addEventListener('click',()=>runProcOp('上下反転', opFlipV));
+btnRotCW.addEventListener('click',()=>runProcOp('90度回転（右）', opRotateCW));
+btnRotCCW.addEventListener('click',()=>runProcOp('90度回転（左）', opRotateCCW));
+btnInvertColor.addEventListener('click',()=>runProcOp('色の変更（ビット反転）', (idx)=>opInvertColor(idx)));
+btnComposite.addEventListener('click',()=>{
+  if(!procA){ alert('先に「① 元の画像（A）」を読み込んでください。'); return; }
+  if(!procB){ alert('先に「② 合成用の画像（B）」を読み込んでください。'); return; }
+  const n=procA.n;
+  const bIdx = (procB.n===n) ? procB.indices : resampleIndices(procB.indices, procB.n, n);
+  runProcOp('合成（A＋B）', (aIdx)=>opComposite(aIdx, bIdx, n));
+});
+btnProcReset.addEventListener('click',()=>{
+  if(!procA){ return; }
+  procBefore=null; procAfter=null;
+  procOpLabelEl.textContent='-';
+  procCanvasBefore.getContext('2d').clearRect(0,0,procCanvasBefore.width,procCanvasBefore.height);
+  procCanvasAfter.getContext('2d').clearRect(0,0,procCanvasAfter.width,procCanvasAfter.height);
+  procBitsBefore.innerHTML=''; procBitsAfter.innerHTML=''; procSummaryEl.innerHTML='';
+});
+
+btnProcApplyToBoard.addEventListener('click',()=>{
+  if(!procAfter){ alert('まずボタンを押して加工してください。'); return; }
+  if(procAfter.n!==GRID_N) setGrid(procAfter.n, false);
+  applyIndicesToBoard(procAfter.indices);
+  alert('加工結果をキャンバスに反映しました。「静止画モード」から保存できます。');
+});
+btnProcSaveText.addEventListener('click',()=>{
+  if(!procAfter){ alert('まずボタンを押して加工してください。'); return; }
+  const {n, indices}=procAfter;
+  const bitsArr=to5BitBinaryArray(indices);
+  const lines=[];
+  for(let r=0;r<n;r++) lines.push(bitsArr.slice(r*n,(r+1)*n).join(' '));
+  downloadText(`dot5bit_${n}x${n}_processed_${getNameForFile()}.txt`, lines.join('\n'));
+});
+btnProcUseAsA.addEventListener('click',()=>{
+  if(!procAfter){ alert('まずボタンを押して加工してください。'); return; }
+  procA={n:procAfter.n, indices:procAfter.indices.slice()};
+  updateProcAPreview();
+  alert('加工結果を新しい「A」にしました。続けて別の加工を試せます。');
+});
+
+/* 初期化 */
+(function(){
+  buildPalette();
+  buildBoard();
+  previewCv.width = Math.round(document.querySelector('.board-wrap').clientWidth);
+  previewCv.height= Math.round(document.querySelector('.board-wrap').clientHeight);
+  previewCv.style.opacity='0.45';
+  sizePreviewToBoard();
+  speedRange.value = String(msToSliderRaw(600));
+  speedLabel.textContent = `${currentSpeedMs()} ms`;
+  updateNamebarState();
+  setMode('static');
+  updateStatus();
+  window.addEventListener('resize', onResize);
+})();
+</script>
+</body>
+</html>
